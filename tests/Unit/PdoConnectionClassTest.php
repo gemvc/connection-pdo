@@ -932,5 +932,225 @@ class PdoConnectionClassTest extends TestCase
         $initializeMethod->invoke($manager);
         $this->assertTrue($manager->isInitialized());
     }
+
+    // ============================================================================
+    // PostgreSQL Support Tests
+    // ============================================================================
+
+    /**
+     * Test that PostgreSQL driver gets correct driver-specific defaults
+     * (port 5432, username 'postgres', charset 'UTF8') when not explicitly configured.
+     */
+    public function testPostgresDriverDefaults(): void
+    {
+        PdoConnection::resetInstance();
+        unset($_ENV['DB_HOST'], $_ENV['DB_PORT'], $_ENV['DB_USER'], $_ENV['DB_CHARSET'], $_ENV['DB_COLLATION']);
+        $_ENV['DB_DRIVER'] = 'pgsql';
+        $_ENV['DB_NAME'] = 'test_db';
+
+        $manager = PdoConnection::getInstance();
+
+        $reflection = new ReflectionClass(PdoConnection::class);
+        $buildConfigMethod = $reflection->getMethod('buildDatabaseConfig');
+        /** @var array<string, mixed> $config */
+        $config = $buildConfigMethod->invoke($manager);
+
+        $this->assertSame('pgsql', $config['driver']);
+        $this->assertSame(5432, $config['port']);
+        $this->assertSame('postgres', $config['username']);
+        $this->assertSame('UTF8', $config['charset']);
+
+        unset($_ENV['DB_DRIVER'], $_ENV['DB_NAME']);
+    }
+
+    /**
+     * Test that explicit environment variables override PostgreSQL defaults
+     */
+    public function testPostgresConfigurationFromEnvironment(): void
+    {
+        PdoConnection::resetInstance();
+        $_ENV['DB_DRIVER'] = 'pgsql';
+        $_ENV['DB_HOST'] = 'pg-host';
+        $_ENV['DB_PORT'] = '5433';
+        $_ENV['DB_NAME'] = 'pg_db';
+        $_ENV['DB_USER'] = 'custom_user';
+        $_ENV['DB_SSLMODE'] = 'require';
+
+        $manager = PdoConnection::getInstance();
+        $reflection = new ReflectionClass(PdoConnection::class);
+        $buildConfigMethod = $reflection->getMethod('buildDatabaseConfig');
+        /** @var array<string, mixed> $config */
+        $config = $buildConfigMethod->invoke($manager);
+
+        $this->assertSame('pg-host', $config['host']);
+        $this->assertSame(5433, $config['port']);
+        $this->assertSame('custom_user', $config['username']);
+        $this->assertSame('require', $config['sslmode']);
+
+        unset(
+            $_ENV['DB_DRIVER'],
+            $_ENV['DB_HOST'],
+            $_ENV['DB_PORT'],
+            $_ENV['DB_NAME'],
+            $_ENV['DB_USER'],
+            $_ENV['DB_SSLMODE']
+        );
+    }
+
+    /**
+     * Test that the generated DSN for PostgreSQL does NOT include a 'charset' parameter.
+     * 
+     * PDO_PGSQL does not support 'charset' as a DSN parameter (unlike MySQL) and will
+     * reject the connection with "invalid connection option" if it's present.
+     */
+    public function testPostgresDsnDoesNotIncludeCharset(): void
+    {
+        PdoConnection::resetInstance();
+        $_ENV['DB_DRIVER'] = 'pgsql';
+        $_ENV['DB_HOST'] = 'pg-host';
+        $_ENV['DB_PORT'] = '5432';
+        $_ENV['DB_NAME'] = 'pg_db';
+
+        $manager = PdoConnection::getInstance();
+        $reflection = new ReflectionClass(PdoConnection::class);
+        $getDsnMethod = $reflection->getMethod('getDsn');
+        $dsn = $getDsnMethod->invoke($manager);
+
+        $this->assertIsString($dsn);
+        $this->assertStringStartsWith('pgsql:host=pg-host;port=5432;dbname=pg_db', $dsn);
+        $this->assertStringNotContainsString('charset', $dsn);
+
+        unset($_ENV['DB_DRIVER'], $_ENV['DB_HOST'], $_ENV['DB_PORT'], $_ENV['DB_NAME']);
+    }
+
+    /**
+     * Test that sslmode is appended to the PostgreSQL DSN when configured
+     */
+    public function testPostgresDsnIncludesSslmodeWhenConfigured(): void
+    {
+        PdoConnection::resetInstance();
+        $_ENV['DB_DRIVER'] = 'pgsql';
+        $_ENV['DB_HOST'] = 'pg-host';
+        $_ENV['DB_NAME'] = 'pg_db';
+        $_ENV['DB_SSLMODE'] = 'verify-full';
+
+        $manager = PdoConnection::getInstance();
+        $reflection = new ReflectionClass(PdoConnection::class);
+        $getDsnMethod = $reflection->getMethod('getDsn');
+        $dsn = $getDsnMethod->invoke($manager);
+
+        $this->assertIsString($dsn);
+        $this->assertStringContainsString('sslmode=verify-full', $dsn);
+
+        unset($_ENV['DB_DRIVER'], $_ENV['DB_HOST'], $_ENV['DB_NAME'], $_ENV['DB_SSLMODE']);
+    }
+
+    /**
+     * Test that the PostgreSQL DSN omits sslmode when not configured
+     */
+    public function testPostgresDsnOmitsSslmodeWhenNotConfigured(): void
+    {
+        PdoConnection::resetInstance();
+        unset($_ENV['DB_SSLMODE']);
+        $_ENV['DB_DRIVER'] = 'pgsql';
+        $_ENV['DB_HOST'] = 'pg-host';
+        $_ENV['DB_NAME'] = 'pg_db';
+
+        $manager = PdoConnection::getInstance();
+        $reflection = new ReflectionClass(PdoConnection::class);
+        $getDsnMethod = $reflection->getMethod('getDsn');
+        $dsn = $getDsnMethod->invoke($manager);
+
+        $this->assertIsString($dsn);
+        $this->assertStringNotContainsString('sslmode', $dsn);
+
+        unset($_ENV['DB_DRIVER'], $_ENV['DB_HOST'], $_ENV['DB_NAME']);
+    }
+
+    /**
+     * Test that setConfig() with driver 'pgsql' applies PostgreSQL-specific defaults
+     * (port, username, charset) when they are not explicitly provided.
+     */
+    public function testSetConfigWithPostgresDriverAppliesDefaults(): void
+    {
+        $manager = PdoConnection::getInstance();
+        $manager->setConfig([
+            'driver' => 'pgsql',
+            'host' => 'pg-container',
+            'database' => 'my_pg_db',
+        ]);
+
+        $stats = $manager->getPoolStats();
+        $this->assertEquals('pgsql', $stats['config']['driver']);
+        $this->assertEquals('pg-container', $stats['config']['host']);
+        $this->assertEquals('my_pg_db', $stats['config']['database']);
+
+        $reflection = new ReflectionClass(PdoConnection::class);
+        $overriddenConfigProperty = $reflection->getProperty('overriddenConfig');
+        /** @var array<string, mixed> $overridden */
+        $overridden = $overriddenConfigProperty->getValue($manager);
+        $this->assertSame(5432, $overridden['port']);
+        $this->assertSame('postgres', $overridden['username']);
+        $this->assertSame('UTF8', $overridden['charset']);
+    }
+
+    /**
+     * Test that setConfig() lets explicit PostgreSQL values override the driver defaults
+     */
+    public function testSetConfigWithPostgresDriverAllowsExplicitOverrides(): void
+    {
+        $manager = PdoConnection::getInstance();
+        $manager->setConfig([
+            'driver' => 'pgsql',
+            'port' => 6543,
+            'username' => 'app_user',
+            'sslmode' => 'require',
+        ]);
+
+        $reflection = new ReflectionClass(PdoConnection::class);
+        $overriddenConfigProperty = $reflection->getProperty('overriddenConfig');
+        /** @var array<string, mixed> $overridden */
+        $overridden = $overriddenConfigProperty->getValue($manager);
+        $this->assertSame(6543, $overridden['port']);
+        $this->assertSame('app_user', $overridden['username']);
+        $this->assertSame('require', $overridden['sslmode']);
+    }
+
+    /**
+     * Test getConnection() with an unreachable PostgreSQL host returns null
+     * and reports a proper error (covers the PDOException catch path for pgsql).
+     */
+    public function testGetConnectionHandlesPostgresPdoException(): void
+    {
+        PdoConnection::resetInstance();
+
+        $_ENV['DB_DRIVER'] = 'pgsql';
+        $_ENV['DB_HOST'] = 'invalid-pg-host-that-does-not-exist';
+        $_ENV['DB_PORT'] = '5432';
+        $_ENV['DB_NAME'] = 'invalid_database';
+        $_ENV['DB_USER'] = 'invalid_user';
+        $_ENV['DB_PASSWORD'] = 'invalid_password';
+        $_ENV['DB_PERSISTENT_CONNECTIONS'] = '0';
+
+        $manager = PdoConnection::getInstance();
+        $connection = $manager->getConnection('pg_test');
+
+        $this->assertNull($connection);
+
+        $error = $manager->getError();
+        $this->assertNotNull($error);
+        $this->assertStringContainsString('Failed to create database connection', $error);
+        $this->assertStringContainsString('pg_test', $error);
+
+        PdoConnection::resetInstance();
+        unset(
+            $_ENV['DB_DRIVER'],
+            $_ENV['DB_HOST'],
+            $_ENV['DB_PORT'],
+            $_ENV['DB_NAME'],
+            $_ENV['DB_USER'],
+            $_ENV['DB_PASSWORD']
+        );
+    }
 }
 

@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **PostgreSQL support** (`DB_DRIVER=pgsql`), with driver-specific defaults (port `5432`, username `postgres`, charset `UTF8`) and optional `DB_SSLMODE` environment variable (e.g. `require`, `verify-full`)
+
+### Fixed
+
+- **PostgreSQL DSN no longer includes an invalid `charset` parameter** — PDO_PGSQL does not support `charset` in the DSN (unlike MySQL) and previously rejected connections with "invalid connection option" when the generic driver branch was used for `pgsql`. Charset/encoding is now applied via `SET NAMES` immediately after connecting.
+
 ## [1.0.1] - 2026-05-17
 
 ### Fixed

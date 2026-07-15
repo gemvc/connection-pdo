@@ -29,8 +29,9 @@ This package provides PDO connection implementation for GEMVC framework:
    - Used by: Framework's connection management system
    - **Supports multiple database drivers:**
      - **MySQL** (default, primary) - Optimized with MySQL-specific features
+     - **PostgreSQL** - Optimized with PostgreSQL-specific defaults and SSL support
      - **SQLite** - Supported for testing and development
-     - **Other PDO drivers** - PostgreSQL, etc. (via standard DSN format)
+     - **Other PDO drivers** - via standard DSN format
 
 2. **`PdoConnectionAdapter`** - Adapter that wraps PDO instances
    - Wraps: Existing PDO instances (doesn't create them)
@@ -43,8 +44,9 @@ It's designed for traditional PHP-FPM environments where each request gets its o
 
 - ✅ **Real Implementation:** Creates actual PDO connections (`PdoConnection`)
 - ✅ **Adapter:** Wraps PDO instances for contracts (`PdoConnectionAdapter`)
-- ✅ **Multi-Driver Support:** MySQL (default), SQLite, and other PDO drivers
+- ✅ **Multi-Driver Support:** MySQL (default), PostgreSQL, SQLite, and other PDO drivers
 - ✅ **MySQL Optimizations:** Charset/collation setup, buffered queries, strict SQL mode
+- ✅ **PostgreSQL Optimizations:** Driver-specific defaults (port, user, charset), SSL mode support
 - ✅ Simple PDO connection management
 - ✅ Transaction support (begin, commit, rollback)
 - ✅ Error handling
@@ -103,6 +105,42 @@ $stmt->execute();
 $connection->beginTransaction();
 $connection->commit();
 ```
+
+#### PostgreSQL
+
+```php
+use Gemvc\Database\Connection\Pdo\PdoConnection;
+
+// Set environment variables (or use defaults)
+$_ENV['DB_DRIVER'] = 'pgsql';
+$_ENV['DB_HOST'] = 'localhost';
+$_ENV['DB_PORT'] = '5432';         // default: 5432
+$_ENV['DB_NAME'] = 'my_database';
+$_ENV['DB_USER'] = 'my_user';      // default: postgres
+$_ENV['DB_PASSWORD'] = 'my_password';
+$_ENV['DB_SSLMODE'] = 'require';   // optional: require, verify-full, etc.
+
+// Get singleton instance (creates actual PDO connection)
+$manager = PdoConnection::getInstance();
+
+// Get connection (real implementation creates it, returns ConnectionInterface)
+$connection = $manager->getConnection();
+
+// Get underlying PDO instance
+$pdo = $connection->getConnection();
+
+// Use PDO directly
+$stmt = $pdo->prepare("SELECT * FROM users");
+$stmt->execute();
+
+// Or use connection interface methods
+$connection->beginTransaction();
+$connection->commit();
+```
+
+**Note:** PostgreSQL uses driver-specific defaults: port `5432`, username `postgres`, charset `UTF8`.
+Unlike MySQL, PostgreSQL's PDO DSN does not support a `charset` parameter — charset/encoding is
+applied via `SET NAMES` immediately after connecting instead.
 
 #### SQLite (for Testing/Development)
 
@@ -186,24 +224,26 @@ This package provides **two components** that work together with `connection-con
 
 **Database Driver Support:**
 - **MySQL** (default): Primary driver with optimizations (charset, collation, strict mode)
+- **PostgreSQL**: Optimized driver with driver-specific defaults (port, user, charset) and SSL mode support
 - **SQLite**: Supported for testing/development (uses `:memory:` or file path)
-- **Other PDO drivers**: PostgreSQL, etc. (via standard DSN format)
+- **Other PDO drivers**: via standard DSN format
 
 **Configuration Methods:**
 1. **Environment Variables** (default): Reads from `$_ENV`
 2. **Programmatic Override**: Use `setConfig()` method to override programmatically (useful for CLI/docker)
 
 **Environment Variables:**
-- `DB_DRIVER` - Database driver (default: `mysql`, supports: `mysql`, `sqlite`, `pgsql`, etc.)
+- `DB_DRIVER` - Database driver (default: `mysql`, supports: `mysql`, `pgsql`, `sqlite`, etc.)
 - `DB_HOST` - Database host (default: `localhost`, not used for SQLite)
-- `DB_PORT` - Database port (default: `3306`, not used for SQLite)
+- `DB_PORT` - Database port (driver-specific default: `3306` for MySQL/others, `5432` for PostgreSQL; not used for SQLite)
 - `DB_NAME` - Database name (default: `gemvc_db`, for SQLite use `:memory:` or file path)
-- `DB_USER` - Database username (default: `root`, not used for SQLite)
+- `DB_USER` - Database username (driver-specific default: `root` for MySQL/others, `postgres` for PostgreSQL; not used for SQLite)
 - `DB_PASSWORD` - Database password (default: empty, not used for SQLite)
-- `DB_CHARSET` - Database charset (default: `utf8mb4`, MySQL only)
-- `DB_COLLATION` - Database collation (default: `utf8mb4_unicode_ci`, MySQL only)
-- `DB_PERSISTENT_CONNECTIONS` - Enable persistent connections (default: `1` - enabled, MySQL only)
-- `DB_CONNECTION_TIMEOUT` - Connection timeout in seconds (default: `5`, MySQL only)
+- `DB_CHARSET` - Database charset (driver-specific default: `utf8mb4` for MySQL, `UTF8` for PostgreSQL)
+- `DB_COLLATION` - Database collation (default: `utf8mb4_unicode_ci`, MySQL only - not applicable to PostgreSQL)
+- `DB_SSLMODE` - SSL mode, e.g. `require`, `verify-full` (optional, PostgreSQL only)
+- `DB_PERSISTENT_CONNECTIONS` - Enable persistent connections (default: `1` - enabled, MySQL/PostgreSQL)
+- `DB_CONNECTION_TIMEOUT` - Connection timeout in seconds (default: `5`, MySQL/PostgreSQL)
 - `APP_ENV` - Application environment (optional, used for dev logging)
 
 **Programmatic Configuration Methods:**
@@ -268,7 +308,7 @@ The package includes comprehensive test coverage:
 - **Overall Coverage:** 100.00% lines, 100.00% methods
 - **PdoConnection:** 100.00% lines, 100.00% methods
 - **PdoConnectionAdapter:** 100.00% lines, 100.00% methods
-- **Total Tests:** 145 tests with 410 assertions
+- **Total Tests:** 153 tests with 438 assertions
 
 ### Test Classes
 

@@ -16,6 +16,9 @@ use Gemvc\Database\Connection\Pdo\PdoConnectionAdapter;
  * This is the **real implementation** that creates actual PDO connections.
  * It implements ConnectionManagerInterface from connection-contracts package.
  * 
+ * **Supported Drivers:** MySQL (default, optimized), PostgreSQL (optimized), SQLite
+ * (testing/development), and other PDO drivers via standard DSN format.
+ * 
  * **IMPORTANT: This is NOT connection pooling!**
  * - This class implements **simple connection caching** (one connection per name)
  * - No pool size limits
@@ -47,6 +50,11 @@ use Gemvc\Database\Connection\Pdo\PdoConnectionAdapter;
  * **Environment Variables:**
  * - `DB_PERSISTENT_CONNECTIONS=1` - Enable persistent connections (default: enabled/1)
  * - `DB_CONNECTION_TIMEOUT=5` - Connection timeout in seconds (default: 5)
+ * - `DB_SSLMODE` - PostgreSQL SSL mode (e.g. 'require', 'verify-full') - PostgreSQL only, optional
+ * 
+ * **Driver-Specific Defaults:**
+ * - MySQL: port 3306, username 'root', charset 'utf8mb4', collation 'utf8mb4_unicode_ci'
+ * - PostgreSQL: port 5432, username 'postgres', charset 'UTF8' (no collation concept)
  * 
  * **Dependencies:**
  * - Only depends on: gemvc/connection-contracts
@@ -281,7 +289,7 @@ class PdoConnection implements ConnectionManagerInterface
     private function createConnection(): PDO
     {
         $dsn = $this->getDsn();
-        $driver = $this->config['driver'] ?? 'mysql';
+        $driver = is_string($this->config['driver'] ?? null) ? $this->config['driver'] : 'mysql';
 
         // Base PDO options (always applied)
         $options = [
@@ -303,6 +311,7 @@ class PdoConnection implements ConnectionManagerInterface
 
         // MySQL-specific optimizations
         if ($driver === 'mysql') {
+            $mysqlDefaults = $this->getDriverDefaults($driver);
             $usePdoMysqlClass = \PHP_VERSION_ID >= 80500 && \class_exists('Pdo\\Mysql');
             $mysqlInitCmdAttr = $usePdoMysqlClass
                 ? \Pdo\Mysql::ATTR_INIT_COMMAND
@@ -313,8 +322,8 @@ class PdoConnection implements ConnectionManagerInterface
 
             $options[$mysqlInitCmdAttr] = sprintf(
                 "SET NAMES %s COLLATE %s, SESSION sql_mode='STRICT_TRANS_TABLES,NO_ZERO_DATE,NO_ZERO_IN_DATE,ERROR_FOR_DIVISION_BY_ZERO'",
-                is_string($this->config['charset']) ? $this->config['charset'] : 'utf8mb4',
-                is_string($this->config['collation']) ? $this->config['collation'] : 'utf8mb4_unicode_ci'
+                is_string($this->config['charset']) ? $this->config['charset'] : $mysqlDefaults['charset'],
+                is_string($this->config['collation']) ? $this->config['collation'] : $mysqlDefaults['collation']
             );
             $options[$mysqlBufferedAttr] = true; // Better for large result sets
 
@@ -328,12 +337,23 @@ class PdoConnection implements ConnectionManagerInterface
             return new PDO($dsn, null, null, $options);
         }
 
-        return new PDO(
+        $driverDefaults = $this->getDriverDefaults($driver);
+        $pdo = new PDO(
             $dsn,
-            is_string($this->config['username']) ? $this->config['username'] : 'root',
+            is_string($this->config['username']) ? $this->config['username'] : $driverDefaults['username'],
             is_string($this->config['password']) ? $this->config['password'] : '',
             $options
         );
+
+        // PostgreSQL has no ATTR_INIT_COMMAND equivalent, so charset/encoding
+        // must be set as a statement right after connecting (mirrors MySQL's
+        // "SET NAMES" behavior, which MySQL applies atomically via INIT_COMMAND).
+        if ($driver === 'pgsql') {
+            $charset = is_string($this->config['charset']) ? $this->config['charset'] : $driverDefaults['charset'];
+            $pdo->exec(sprintf("SET NAMES '%s'", $charset));
+        }
+
+        return $pdo;
     }
 
     /**
@@ -351,15 +371,34 @@ class PdoConnection implements ConnectionManagerInterface
                 $database = is_string($this->config['database']) ? $this->config['database'] : ':memory:';
                 // SQLite DSN: sqlite::memory: or sqlite:/path/to/file.db
                 $this->cachedDsn = $database === ':memory:' ? 'sqlite::memory:' : 'sqlite:' . $database;
+            } elseif ($driver === 'pgsql') {
+                $defaults = $this->getDriverDefaults($driver);
+
+                // PostgreSQL DSN does NOT support a 'charset' parameter (unlike MySQL).
+                // Passing one causes "invalid connection option" errors, so it's
+                // deliberately omitted here. Charset/encoding is set post-connect instead.
+                $this->cachedDsn = sprintf(
+                    'pgsql:host=%s;port=%s;dbname=%s',
+                    is_string($this->config['host']) ? $this->config['host'] : 'localhost',
+                    is_numeric($this->config['port']) ? (string)$this->config['port'] : (string)$defaults['port'],
+                    is_string($this->config['database']) ? $this->config['database'] : 'gemvc_db'
+                );
+
+                $sslmode = $this->config['sslmode'] ?? '';
+                if (is_string($sslmode) && $sslmode !== '') {
+                    $this->cachedDsn .= ';sslmode=' . $sslmode;
+                }
             } else {
                 // MySQL and other drivers use standard format
+                $defaults = $this->getDriverDefaults($driver);
+
                 $this->cachedDsn = sprintf(
                     '%s:host=%s;port=%s;dbname=%s;charset=%s',
                     $driver,
                     is_string($this->config['host']) ? $this->config['host'] : 'localhost',
-                    is_numeric($this->config['port']) ? (string)$this->config['port'] : '3306',
+                    is_numeric($this->config['port']) ? (string)$this->config['port'] : (string)$defaults['port'],
                     is_string($this->config['database']) ? $this->config['database'] : 'gemvc_db',
-                    is_string($this->config['charset']) ? $this->config['charset'] : 'utf8mb4'
+                    is_string($this->config['charset']) ? $this->config['charset'] : $defaults['charset']
                 );
             }
         }
@@ -378,6 +417,35 @@ class PdoConnection implements ConnectionManagerInterface
     }
 
     /**
+     * Get driver-specific default configuration values
+     * 
+     * Different PDO drivers have different conventional defaults
+     * (e.g. MySQL uses port 3306 and user 'root', PostgreSQL uses
+     * port 5432 and user 'postgres').
+     * 
+     * @param string $driver Database driver name
+     * @return array{port: int, username: string, charset: string, collation: string}
+     */
+    private function getDriverDefaults(string $driver): array
+    {
+        if ($driver === 'pgsql') {
+            return [
+                'port' => 5432,
+                'username' => 'postgres',
+                'charset' => 'UTF8',
+                'collation' => '',
+            ];
+        }
+
+        return [
+            'port' => 3306,
+            'username' => 'root',
+            'charset' => 'utf8mb4',
+            'collation' => 'utf8mb4_unicode_ci',
+        ];
+    }
+
+    /**
      * Build database configuration from environment variables or overridden config
      * 
      * **Note:** This method is protected (not private) to allow test subclasses
@@ -392,15 +460,19 @@ class PdoConnection implements ConnectionManagerInterface
             return $this->overriddenConfig;
         }
 
+        $driver = is_string($_ENV['DB_DRIVER'] ?? null) ? $_ENV['DB_DRIVER'] : 'mysql';
+        $defaults = $this->getDriverDefaults($driver);
+
         return [
-            'driver' => $_ENV['DB_DRIVER'] ?? 'mysql',
+            'driver' => $driver,
             'host' => $_ENV['DB_HOST'] ?? 'localhost',
-            'port' => is_numeric($_ENV['DB_PORT'] ?? null) ? (int)($_ENV['DB_PORT']) : 3306,
+            'port' => is_numeric($_ENV['DB_PORT'] ?? null) ? (int)($_ENV['DB_PORT']) : $defaults['port'],
             'database' => $_ENV['DB_NAME'] ?? 'gemvc_db',
-            'username' => $_ENV['DB_USER'] ?? 'root',
+            'username' => $_ENV['DB_USER'] ?? $defaults['username'],
             'password' => $_ENV['DB_PASSWORD'] ?? '',
-            'charset' => $_ENV['DB_CHARSET'] ?? 'utf8mb4',
-            'collation' => $_ENV['DB_COLLATION'] ?? 'utf8mb4_unicode_ci',
+            'charset' => $_ENV['DB_CHARSET'] ?? $defaults['charset'],
+            'collation' => $_ENV['DB_COLLATION'] ?? $defaults['collation'],
+            'sslmode' => $_ENV['DB_SSLMODE'] ?? '',
         ];
     }
 
@@ -415,26 +487,31 @@ class PdoConnection implements ConnectionManagerInterface
      * @param array<string, mixed> $config Configuration array with keys:
      *   - 'driver' (optional, default: 'mysql')
      *   - 'host' (optional, default: 'localhost')
-     *   - 'port' (optional, default: 3306)
+     *   - 'port' (optional, driver-specific default: 3306 for MySQL, 5432 for PostgreSQL)
      *   - 'database' (optional, default: 'gemvc_db')
-     *   - 'username' (optional, default: 'root')
+     *   - 'username' (optional, driver-specific default: 'root' for MySQL, 'postgres' for PostgreSQL)
      *   - 'password' (optional, default: '')
-     *   - 'charset' (optional, default: 'utf8mb4')
-     *   - 'collation' (optional, default: 'utf8mb4_unicode_ci')
+     *   - 'charset' (optional, driver-specific default: 'utf8mb4' for MySQL, 'UTF8' for PostgreSQL)
+     *   - 'collation' (optional, driver-specific default: 'utf8mb4_unicode_ci' for MySQL, unused for PostgreSQL)
+     *   - 'sslmode' (optional, PostgreSQL only, e.g. 'require', 'verify-full')
      * @return void
      */
     public function setConfig(array $config): void
     {
+        $driver = isset($config['driver']) && is_string($config['driver']) ? $config['driver'] : 'mysql';
+        $defaults = $this->getDriverDefaults($driver);
+
         // Merge with defaults to ensure all keys are present
         $this->overriddenConfig = [
             'driver' => $config['driver'] ?? 'mysql',
             'host' => $config['host'] ?? 'localhost',
-            'port' => is_numeric($config['port'] ?? null) ? (int)($config['port']) : 3306,
+            'port' => is_numeric($config['port'] ?? null) ? (int)($config['port']) : $defaults['port'],
             'database' => $config['database'] ?? 'gemvc_db',
-            'username' => $config['username'] ?? 'root',
+            'username' => $config['username'] ?? $defaults['username'],
             'password' => $config['password'] ?? '',
-            'charset' => $config['charset'] ?? 'utf8mb4',
-            'collation' => $config['collation'] ?? 'utf8mb4_unicode_ci',
+            'charset' => $config['charset'] ?? $defaults['charset'],
+            'collation' => $config['collation'] ?? $defaults['collation'],
+            'sslmode' => $config['sslmode'] ?? '',
         ];
 
         // Rebuild config
@@ -444,9 +521,9 @@ class PdoConnection implements ConnectionManagerInterface
         $this->cachedDsn = null;
 
         // Release all existing connections since config changed
-        foreach ($this->activeConnections as $connection) {
-            $driver = $connection->getConnection();
-            $connection->releaseConnection($driver);
+        foreach ($this->activeConnections as $activeConnection) {
+            $activeDriver = $activeConnection->getConnection();
+            $activeConnection->releaseConnection($activeDriver);
         }
         $this->activeConnections = [];
     }
