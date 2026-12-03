@@ -153,8 +153,7 @@ class PdoConnection implements ConnectionManagerInterface
         if (self::$instance !== null) {
             // Release all active connections
             foreach (self::$instance->activeConnections as $connection) {
-                $driver = $connection->getConnection();
-                $connection->releaseConnection($driver);
+                $connection->release();
             }
             self::$instance->activeConnections = [];
             self::$instance->overriddenConfig = null; // Reset config override
@@ -244,32 +243,39 @@ class PdoConnection implements ConnectionManagerInterface
     }
 
     /**
-     * Release a connection (removes from cache)
+     * Release a connection back to the cache, or discard it if broken
      * 
-     * **Implements ConnectionManagerInterface from connection-contracts**
+     * **Implements ConnectionManagerInterface from connection-contracts (v2.0)**
      * 
-     * **Note:** This is NOT connection pooling. Simply removes connection from cache.
+     * - When `$discard` is `false` (default), healthy connections remain cached
+     *   in `$this->activeConnections` for reuse within the same request (avoiding
+     *   re-creating PDO connections on every query).
+     * - When `$discard` is `true`, the connection is evicted from cache and closed.
      * 
      * @param ConnectionInterface $connection The connection to release
+     * @param bool $discard True to close and evict a broken connection
      * @return void
      */
-    public function releaseConnection(ConnectionInterface $connection): void
+    public function releaseConnection(ConnectionInterface $connection, bool $discard = false): void
     {
-        // Remove from cached connections
+        if (!$discard) {
+            // Keep healthy connection cached for reuse within this request
+            return;
+        }
+
+        // Evict broken/discarded connection from cache and close it
         foreach ($this->activeConnections as $connectionName => $activeConnection) {
             if ($activeConnection === $connection) {
                 unset($this->activeConnections[$connectionName]);
-                
-                // Release on the connection itself
-                $driver = $connection->getConnection();
-                $connection->releaseConnection($driver);
-                
+
                 if (($_ENV['APP_ENV'] ?? '') === 'dev') {
-                    error_log("PdoConnection: Connection released: {$connectionName}");
+                    error_log("PdoConnection: Connection discarded: {$connectionName}");
                 }
                 break;
             }
         }
+
+        $connection->release();
     }
 
     /**
@@ -522,8 +528,7 @@ class PdoConnection implements ConnectionManagerInterface
 
         // Release all existing connections since config changed
         foreach ($this->activeConnections as $activeConnection) {
-            $activeDriver = $activeConnection->getConnection();
-            $activeConnection->releaseConnection($activeDriver);
+            $activeConnection->release();
         }
         $this->activeConnections = [];
     }
@@ -543,8 +548,7 @@ class PdoConnection implements ConnectionManagerInterface
 
         // Release all existing connections since config changed
         foreach ($this->activeConnections as $connection) {
-            $driver = $connection->getConnection();
-            $connection->releaseConnection($driver);
+            $connection->release();
         }
         $this->activeConnections = [];
     }
@@ -638,8 +642,7 @@ class PdoConnection implements ConnectionManagerInterface
     {
         // Release all active connections
         foreach ($this->activeConnections as $connection) {
-            $driver = $connection->getConnection();
-            $connection->releaseConnection($driver);
+            $connection->release();
         }
         $this->activeConnections = [];
     }

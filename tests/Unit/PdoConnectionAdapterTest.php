@@ -190,26 +190,15 @@ class PdoConnectionAdapterTest extends TestCase
         $this->assertFalse($adapter->inTransaction());
     }
 
-    public function testReleaseConnectionWithWrongObject(): void
-    {
-        $adapter = new PdoConnectionAdapter($this->pdo);
-        $wrongPdo = new PDO('sqlite::memory:');
-        
-        // Release with wrong object should not affect adapter
-        $adapter->releaseConnection($wrongPdo);
-        
-        $this->assertNotNull($adapter->getConnection());
-        $this->assertSame($this->pdo, $adapter->getConnection());
-    }
-
-    public function testReleaseConnectionWithCorrectObject(): void
+    public function testRelease(): void
     {
         $adapter = new PdoConnectionAdapter($this->pdo);
         
-        $adapter->releaseConnection($this->pdo);
+        $adapter->release();
         
         $this->assertNull($adapter->getConnection());
         $this->assertFalse($adapter->inTransaction());
+        $this->assertFalse($adapter->isInitialized());
     }
 
     public function testIsInitializedWhenPdoIsNull(): void

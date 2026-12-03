@@ -118,8 +118,12 @@ class PdoConnectionTest extends TestCase
         // Connection should exist
         $this->assertNotNull($connection);
         
-        // Release connection
+        // Healthy release keeps connection cached
         $manager->releaseConnection($connection);
+        $this->assertSame($connection, $manager->getConnection('test'));
+
+        // Discard release evicts and closes connection
+        $manager->releaseConnection($connection, true);
         
         // Getting connection again should create a new one
         $newConnection = $manager->getConnection('test');
@@ -700,10 +704,10 @@ class PdoConnectionTest extends TestCase
         $connection = $manager->getConnection('test_connection');
         $this->assertNotNull($connection);
         
-        // Release connection - this should trigger dev logging
-        $manager->releaseConnection($connection);
+        // Discard connection - this should trigger dev logging
+        $manager->releaseConnection($connection, true);
         
-        // Verify connection is released (code path executed)
+        // Verify connection is evicted (code path executed)
         $stats = $manager->getPoolStats();
         $this->assertEquals(0, $stats['cached_connections']);
         

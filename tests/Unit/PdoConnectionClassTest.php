@@ -231,8 +231,12 @@ class PdoConnectionClassTest extends TestCase
         // Connection should exist
         $this->assertNotNull($connection);
         
-        // Release connection
+        // Healthy release keeps connection cached
         $manager->releaseConnection($connection);
+        $this->assertSame($connection, $manager->getConnection('test'));
+
+        // Discard release evicts and closes connection
+        $manager->releaseConnection($connection, true);
         
         // Getting connection again should create a new one
         $newConnection = $manager->getConnection('test');
@@ -255,7 +259,7 @@ class PdoConnectionClassTest extends TestCase
     }
 
     /**
-     * Test multiple connections can be released
+     * Test multiple connections can be discarded
      */
     public function testReleaseMultipleConnections(): void
     {
@@ -267,8 +271,13 @@ class PdoConnectionClassTest extends TestCase
         $stats = $manager->getPoolStats();
         $this->assertEquals(3, $stats['cached_connections']);
         
+        // Healthy release keeps connections cached
         $manager->releaseConnection($conn1);
-        $manager->releaseConnection($conn2);
+        $this->assertEquals(3, $manager->getPoolStats()['cached_connections']);
+
+        // Discard evicts connections from cache
+        $manager->releaseConnection($conn1, true);
+        $manager->releaseConnection($conn2, true);
         
         $stats = $manager->getPoolStats();
         $this->assertEquals(1, $stats['cached_connections']);

@@ -67,19 +67,16 @@ class PdoConnectionAdapter implements ConnectionInterface
     }
 
     /**
-     * Release the connection back to the pool
-     * 
-     * @param object|null $connection The connection object to release
+     * Release or close this connection instance
+     *
+     * Clears the underlying PDO reference and resets transaction state.
+     *
      * @return void
      */
-    public function releaseConnection(?object $connection): void
+    public function release(): void
     {
-        // For PDO, we just clear the reference
-        // Actual release is handled by the manager
-        if ($connection === $this->pdo) {
-            $this->pdo = null;
-            $this->inTransaction = false;
-        }
+        $this->pdo = null;
+        $this->inTransaction = false;
     }
 
     /**
@@ -94,7 +91,7 @@ class PdoConnectionAdapter implements ConnectionInterface
             return false;
         }
 
-        if ($this->inTransaction) {
+        if ($this->inTransaction()) {
             $this->setError('Already in transaction');
             return false;
         }
@@ -121,7 +118,7 @@ class PdoConnectionAdapter implements ConnectionInterface
             return false;
         }
 
-        if (!$this->inTransaction) {
+        if (!$this->inTransaction()) {
             $this->setError('No active transaction to commit');
             return false;
         }
@@ -148,7 +145,7 @@ class PdoConnectionAdapter implements ConnectionInterface
             return false;
         }
 
-        if (!$this->inTransaction) {
+        if (!$this->inTransaction()) {
             $this->setError('No active transaction to rollback');
             return false;
         }
