@@ -153,8 +153,13 @@ class PdoConnectionIntegrationTest extends TestCase
         // Verify connection exists
         $this->assertNotNull($connection);
         
-        // Release connection
+        // Healthy release (discard=false) keeps connection cached for reuse
         $manager->releaseConnection($connection);
+        $reusedConnection = $manager->getConnection('release_test');
+        $this->assertSame($connection, $reusedConnection);
+
+        // Discard release (discard=true) evicts and closes connection
+        $manager->releaseConnection($connection, true);
         
         // Get connection again - should be a new instance
         $newConnection = $manager->getConnection('release_test');
@@ -297,8 +302,13 @@ class PdoConnectionIntegrationTest extends TestCase
         $pdo = $connection->getConnection();
         $pdo->exec('CREATE TABLE test (id INTEGER PRIMARY KEY)');
         
-        // Release connection
+        // Healthy release keeps the same cached connection
         $manager->releaseConnection($connection);
+        $reusedConnection = $manager->getConnection('test');
+        $this->assertSame($connection, $reusedConnection);
+
+        // Discard connection to evict from cache
+        $manager->releaseConnection($connection, true);
         
         // Get new connection
         $newConnection = $manager->getConnection('test');

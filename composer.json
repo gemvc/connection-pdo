@@ -27,7 +27,7 @@
     },
     "require": {
         "php": ">=8.2",
-        "gemvc/connection-contracts": "^1.0"
+        "gemvc/connection-contracts": "^2.0"
     },
     "require-dev": {
         "phpstan/phpstan": "^2.1",
