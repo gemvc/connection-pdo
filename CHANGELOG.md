@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.0.1] - 2026-12-08
+
+### Fixed
+
+- Resolve `Pdo\Mysql::ATTR_INIT_COMMAND` and `Pdo\Mysql::ATTR_USE_BUFFERED_QUERY` via `constant()` with `PDO::MYSQL_ATTR_*` fallback so PHPStan Level 9 passes cleanly across PHP 8.2, 8.3, 8.4, and 8.5.
+
+### Documentation
+
+- Sync README and CHANGELOG with `v2.0.0` and `gemvc/connection-contracts ^2.0`.
+
 ## [2.0.0] - 2026-12-05
 
 ### Changed (Breaking)
