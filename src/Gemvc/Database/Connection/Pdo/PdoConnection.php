@@ -319,12 +319,10 @@ class PdoConnection implements ConnectionManagerInterface
         if ($driver === 'mysql') {
             $mysqlDefaults = $this->getDriverDefaults($driver);
             $usePdoMysqlClass = \PHP_VERSION_ID >= 80500 && \class_exists('Pdo\\Mysql');
-            $mysqlInitCmdAttr = $usePdoMysqlClass
-                ? \Pdo\Mysql::ATTR_INIT_COMMAND
-                : \PDO::MYSQL_ATTR_INIT_COMMAND;
-            $mysqlBufferedAttr = $usePdoMysqlClass
-                ? \Pdo\Mysql::ATTR_USE_BUFFERED_QUERY
-                : \PDO::MYSQL_ATTR_USE_BUFFERED_QUERY;
+            $initCmdConst = $usePdoMysqlClass ? \constant('Pdo\\Mysql::ATTR_INIT_COMMAND') : null;
+            $mysqlInitCmdAttr = is_int($initCmdConst) ? $initCmdConst : \PDO::MYSQL_ATTR_INIT_COMMAND;
+            $bufferedConst = $usePdoMysqlClass ? \constant('Pdo\\Mysql::ATTR_USE_BUFFERED_QUERY') : null;
+            $mysqlBufferedAttr = is_int($bufferedConst) ? $bufferedConst : \PDO::MYSQL_ATTR_USE_BUFFERED_QUERY;
 
             $options[$mysqlInitCmdAttr] = sprintf(
                 "SET NAMES %s COLLATE %s, SESSION sql_mode='STRICT_TRANS_TABLES,NO_ZERO_DATE,NO_ZERO_IN_DATE,ERROR_FOR_DIVISION_BY_ZERO'",
