@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-05
+
+### Changed (Breaking)
+
+- **Migrated to `gemvc/connection-contracts: ^2.0`**
+- **`PdoConnection::releaseConnection(ConnectionInterface $connection, bool $discard = false): void`** — healthy connections (`$discard = false`) stay cached for reuse within the request; broken connections (`$discard = true`) are evicted from the cache and closed via `$connection->release()`
+- **`PdoConnectionAdapter::release(): void`** — clears the underlying PDO reference and resets transaction state
+
+## [1.1.0] - 2026-06-01
+
 ### Added
 
 - **PostgreSQL support** (`DB_DRIVER=pgsql`), with driver-specific defaults (port `5432`, username `postgres`, charset `UTF8`) and optional `DB_SSLMODE` environment variable (e.g. `require`, `verify-full`)
@@ -39,6 +49,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Transaction support on `PdoConnectionAdapter` (`beginTransaction`, `commit`, `rollback`)
 - Comprehensive test suite with 100% code coverage target
 
-[Unreleased]: https://github.com/gemvc/connection-pdo/compare/1.0.1...HEAD
+[Unreleased]: https://github.com/gemvc/connection-pdo/compare/2.0.0...HEAD
+[2.0.0]: https://github.com/gemvc/connection-pdo/compare/1.1.0...2.0.0
+[1.1.0]: https://github.com/gemvc/connection-pdo/compare/1.0.1...1.1.0
 [1.0.1]: https://github.com/gemvc/connection-pdo/compare/1.0.0...1.0.1
 [1.0.0]: https://github.com/gemvc/connection-pdo/releases/tag/1.0.0
