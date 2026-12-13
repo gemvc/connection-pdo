@@ -15,7 +15,7 @@ PDO connection library implementation package for GEMVC framework.
 - **Package Name:** `gemvc/connection-pdo`
 - **Namespace:** `Gemvc\Database\Connection\Pdo\`
 - **Type:** PDO connection implementation package
-- **Environment:** Apache, Nginx PHP-FPM, FrankenPHP classic, and CLI (simple connections)
+- **Environment:** Apache/Nginx/FrankenPHP (classic/worker, simple cached PDO connections)
 - **Framework-Specific:** No - This package is framework-agnostic (only depends on `connection-contracts`)
 - **Depends On:** `gemvc/connection-contracts: ^2.0`
 
@@ -64,7 +64,7 @@ composer require gemvc/connection-pdo
 
 ### Required
 - `php >= 8.2`
-- `gemvc/connection-contracts: ^2.0` - For `ConnectionInterface` / `ConnectionManagerInterface`
+- `gemvc/connection-contracts: ^2.0` - For `ConnectionInterface` and `ConnectionManagerInterface`
 
 ### Framework Dependencies (Runtime)
 - None - This package only depends on `connection-contracts` package
@@ -254,6 +254,9 @@ This package provides **two components** that work together with `connection-con
   - Useful for CLI commands in dockerized applications
   - All config keys are optional (uses defaults if not provided)
   - Example: `$manager->setConfig(['host' => 'mysql-container', 'database' => 'my_db'])`
+- `releaseConnection(ConnectionInterface $connection, bool $discard = false): void` - Release a connection:
+  - When `$discard === false` (default), healthy connections remain cached for reuse within the request
+  - When `$discard === true`, broken connections are evicted from the cache and closed via `$connection->release()`
 - `resetConfig(): void` - Reset configuration back to `$_ENV` values
 
 ### 2. `PdoConnectionAdapter` - Adapter
@@ -262,6 +265,7 @@ This package provides **two components** that work together with `connection-con
 - Wraps: Existing PDO instances (doesn't create them)
 - Implements: `ConnectionInterface` (from `connection-contracts` package)
 - Provides transaction management (on Connection, not Manager)
+- Implements `release(): void` to clear the underlying PDO reference and reset transaction state
 - Error handling and state tracking
 - Used by: `PdoConnection` to wrap created PDO instances
 
@@ -310,7 +314,7 @@ The package includes comprehensive test coverage:
 - **Overall Coverage:** 100.00% lines, 100.00% methods
 - **PdoConnection:** 100.00% lines, 100.00% methods
 - **PdoConnectionAdapter:** 100.00% lines, 100.00% methods
-- **Total Tests:** 153 tests with 438 assertions
+- **Total Tests:** 151 tests
 
 ### Test Classes
 
