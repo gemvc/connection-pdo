@@ -15,9 +15,9 @@ PDO connection library implementation package for GEMVC framework.
 - **Package Name:** `gemvc/connection-pdo`
 - **Namespace:** `Gemvc\Database\Connection\Pdo\`
 - **Type:** PDO connection implementation package
-- **Environment:** Apache/Nginx PHP-FPM (simple connections)
+- **Environment:** Apache, Nginx PHP-FPM, FrankenPHP classic, and CLI (simple connections)
 - **Framework-Specific:** No - This package is framework-agnostic (only depends on `connection-contracts`)
-- **Depends On:** `gemvc/connection-contracts: ^1.0`
+- **Depends On:** `gemvc/connection-contracts: ^2.0`
 
 ## Purpose
 
@@ -64,7 +64,7 @@ composer require gemvc/connection-pdo
 
 ### Required
 - `php >= 8.2`
-- `gemvc/connection-contracts: ^1.0` - For `ConnectionInterface`
+- `gemvc/connection-contracts: ^2.0` - For `ConnectionInterface` / `ConnectionManagerInterface`
 
 ### Framework Dependencies (Runtime)
 - None - This package only depends on `connection-contracts` package
@@ -73,6 +73,8 @@ composer require gemvc/connection-pdo
 **Note:** This package is framework-agnostic and only depends on `connection-contracts`. The framework should ensure `$_ENV` is populated before using this package.
 
 ## Usage
+
+GEMVC applications use `Table` / `ViewTable`. Do not `new PDO()` in `app/`. The samples below show this package's connection manager, not application-layer code.
 
 ### Using the Real Implementation
 
