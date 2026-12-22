@@ -51,6 +51,8 @@ use Gemvc\Database\Connection\Pdo\PdoConnectionAdapter;
  * - `DB_PERSISTENT_CONNECTIONS=1` - Enable persistent connections (default: enabled/1)
  * - `DB_CONNECTION_TIMEOUT=5` - Connection timeout in seconds (default: 5)
  * - `DB_SSLMODE` - PostgreSQL SSL mode (e.g. 'require', 'verify-full') - PostgreSQL only, optional
+ * - `DB_SSL_CA` - Path to a readable MySQL TLS CA certificate file (MySQL only, optional)
+ * - `DB_SSL_VERIFY_SERVER_CERT` - Verify the MySQL server certificate (default: 1/true when `DB_SSL_CA` is set)
  * 
  * **Driver-Specific Defaults:**
  * - MySQL: port 3306, username 'root', charset 'utf8mb4', collation 'utf8mb4_unicode_ci'
@@ -233,7 +235,7 @@ class PdoConnection implements ConnectionManagerInterface
             }
             
             return $connection;
-        } catch (PDOException $e) {
+        } catch (PDOException|\RuntimeException $e) {
             $this->setError('Failed to create database connection: ' . $e->getMessage(), [
                 'error_code' => $e->getCode(),
                 'connection_name' => $poolName
@@ -291,12 +293,47 @@ class PdoConnection implements ConnectionManagerInterface
      * 
      * @return PDO The new PDO connection
      * @throws PDOException If connection fails
+     * @throws \RuntimeException If MySQL TLS CA configuration is invalid
      */
     private function createConnection(): PDO
     {
         $dsn = $this->getDsn();
         $driver = is_string($this->config['driver'] ?? null) ? $this->config['driver'] : 'mysql';
+        $options = $this->buildPdoOptions($driver);
 
+        // SQLite doesn't require username/password
+        if ($driver === 'sqlite') {
+            return new PDO($dsn, null, null, $options);
+        }
+
+        $driverDefaults = $this->getDriverDefaults($driver);
+        $pdo = new PDO(
+            $dsn,
+            is_string($this->config['username']) ? $this->config['username'] : $driverDefaults['username'],
+            is_string($this->config['password']) ? $this->config['password'] : '',
+            $options
+        );
+
+        // PostgreSQL has no ATTR_INIT_COMMAND equivalent, so charset/encoding
+        // must be set as a statement right after connecting (mirrors MySQL's
+        // "SET NAMES" behavior, which MySQL applies atomically via INIT_COMMAND).
+        if ($driver === 'pgsql') {
+            $charset = is_string($this->config['charset']) ? $this->config['charset'] : $driverDefaults['charset'];
+            $pdo->exec(sprintf("SET NAMES '%s'", $charset));
+        }
+
+        return $pdo;
+    }
+
+    /**
+     * Build PDO constructor options for the active driver
+     *
+     * @param string $driver Database driver name
+     * @return array<int, mixed> PDO options
+     * @throws \RuntimeException If MySQL TLS CA configuration is invalid
+     */
+    private function buildPdoOptions(string $driver): array
+    {
         // Base PDO options (always applied)
         $options = [
             PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
@@ -331,33 +368,27 @@ class PdoConnection implements ConnectionManagerInterface
             );
             $options[$mysqlBufferedAttr] = true; // Better for large result sets
 
+            $sslCa = is_string($this->config['ssl_ca'] ?? null) ? $this->config['ssl_ca'] : '';
+            if ($sslCa !== '') {
+                if (!is_file($sslCa) || !is_readable($sslCa)) {
+                    throw new \RuntimeException('MySQL TLS CA file is missing or unreadable');
+                }
+
+                $sslCaConst = $usePdoMysqlClass ? \constant('Pdo\\Mysql::ATTR_SSL_CA') : null;
+                $mysqlSslCaAttr = is_int($sslCaConst) ? $sslCaConst : \PDO::MYSQL_ATTR_SSL_CA;
+                $sslVerifyConst = $usePdoMysqlClass ? \constant('Pdo\\Mysql::ATTR_SSL_VERIFY_SERVER_CERT') : null;
+                $mysqlSslVerifyAttr = is_int($sslVerifyConst) ? $sslVerifyConst : \PDO::MYSQL_ATTR_SSL_VERIFY_SERVER_CERT;
+
+                $options[$mysqlSslCaAttr] = $sslCa;
+                $options[$mysqlSslVerifyAttr] = ($this->config['ssl_verify_server_cert'] ?? true) === true;
+            }
+
             // Optional: Enable compression for high-latency connections
             // Uncomment if network latency is an issue:
             // $options[$usePdoMysqlClass ? \Pdo\Mysql::ATTR_COMPRESS : \PDO::MYSQL_ATTR_COMPRESS] = true;
         }
 
-        // SQLite doesn't require username/password
-        if ($driver === 'sqlite') {
-            return new PDO($dsn, null, null, $options);
-        }
-
-        $driverDefaults = $this->getDriverDefaults($driver);
-        $pdo = new PDO(
-            $dsn,
-            is_string($this->config['username']) ? $this->config['username'] : $driverDefaults['username'],
-            is_string($this->config['password']) ? $this->config['password'] : '',
-            $options
-        );
-
-        // PostgreSQL has no ATTR_INIT_COMMAND equivalent, so charset/encoding
-        // must be set as a statement right after connecting (mirrors MySQL's
-        // "SET NAMES" behavior, which MySQL applies atomically via INIT_COMMAND).
-        if ($driver === 'pgsql') {
-            $charset = is_string($this->config['charset']) ? $this->config['charset'] : $driverDefaults['charset'];
-            $pdo->exec(sprintf("SET NAMES '%s'", $charset));
-        }
-
-        return $pdo;
+        return $options;
     }
 
     /**
@@ -477,7 +508,20 @@ class PdoConnection implements ConnectionManagerInterface
             'charset' => $_ENV['DB_CHARSET'] ?? $defaults['charset'],
             'collation' => $_ENV['DB_COLLATION'] ?? $defaults['collation'],
             'sslmode' => $_ENV['DB_SSLMODE'] ?? '',
+            'ssl_ca' => is_string($_ENV['DB_SSL_CA'] ?? null) ? $_ENV['DB_SSL_CA'] : '',
+            'ssl_verify_server_cert' => $this->parseEnvFlag($_ENV['DB_SSL_VERIFY_SERVER_CERT'] ?? '1'),
         ];
+    }
+
+    /**
+     * Parse an environment flag using the same truthy values as persistent connections
+     *
+     * @param mixed $value Environment value
+     * @return bool True when the value is '1', 'true', or 'yes'
+     */
+    private function parseEnvFlag(mixed $value): bool
+    {
+        return $value === '1' || $value === 'true' || $value === 'yes';
     }
 
     /**
@@ -498,6 +542,8 @@ class PdoConnection implements ConnectionManagerInterface
      *   - 'charset' (optional, driver-specific default: 'utf8mb4' for MySQL, 'UTF8' for PostgreSQL)
      *   - 'collation' (optional, driver-specific default: 'utf8mb4_unicode_ci' for MySQL, unused for PostgreSQL)
      *   - 'sslmode' (optional, PostgreSQL only, e.g. 'require', 'verify-full')
+     *   - 'ssl_ca' (optional, MySQL only, path to a readable TLS CA certificate file)
+     *   - 'ssl_verify_server_cert' (optional, MySQL only, bool, default: true)
      * @return void
      */
     public function setConfig(array $config): void
@@ -516,6 +562,10 @@ class PdoConnection implements ConnectionManagerInterface
             'charset' => $config['charset'] ?? $defaults['charset'],
             'collation' => $config['collation'] ?? $defaults['collation'],
             'sslmode' => $config['sslmode'] ?? '',
+            'ssl_ca' => isset($config['ssl_ca']) && is_string($config['ssl_ca']) ? $config['ssl_ca'] : '',
+            'ssl_verify_server_cert' => array_key_exists('ssl_verify_server_cert', $config)
+                ? $config['ssl_verify_server_cert'] === true
+                : true,
         ];
 
         // Rebuild config

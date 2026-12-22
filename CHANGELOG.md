@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **MySQL TLS CA verification** via optional `DB_SSL_CA` / `ssl_ca` and `DB_SSL_VERIFY_SERVER_CERT` / `ssl_verify_server_cert`. When a CA path is configured, `PdoConnection` applies `Pdo\Mysql::ATTR_SSL_CA` and `Pdo\Mysql::ATTR_SSL_VERIFY_SERVER_CERT` on PHP 8.5+ (`PDO::MYSQL_ATTR_*` fallback on PHP 8.2–8.4). An unreadable CA path fails closed with no unverified or plaintext fallback. Empty `ssl_ca` preserves existing MySQL behavior.
+
 ## [2.0.1] - 2026-12-08
 
 ### Fixed
@@ -59,7 +63,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Transaction support on `PdoConnectionAdapter` (`beginTransaction`, `commit`, `rollback`)
 - Comprehensive test suite with 100% code coverage target
 
-[Unreleased]: https://github.com/gemvc/connection-pdo/compare/2.0.0...HEAD
+[Unreleased]: https://github.com/gemvc/connection-pdo/compare/2.0.1...HEAD
+[2.0.1]: https://github.com/gemvc/connection-pdo/compare/2.0.0...2.0.1
 [2.0.0]: https://github.com/gemvc/connection-pdo/compare/1.1.0...2.0.0
 [1.1.0]: https://github.com/gemvc/connection-pdo/compare/1.0.1...1.1.0
 [1.0.1]: https://github.com/gemvc/connection-pdo/compare/1.0.0...1.0.1

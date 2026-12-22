@@ -28,7 +28,7 @@ This package provides PDO connection implementation for GEMVC framework:
    - Implements: `ConnectionManagerInterface` (from `connection-contracts` package)
    - Used by: Framework's connection management system
    - **Supports multiple database drivers:**
-     - **MySQL** (default, primary) - Optimized with MySQL-specific features
+     - **MySQL** (default, primary) - Optimized with MySQL-specific features and optional TLS CA verification
      - **PostgreSQL** - Optimized with PostgreSQL-specific defaults and SSL support
      - **SQLite** - Supported for testing and development
      - **Other PDO drivers** - via standard DSN format
@@ -45,7 +45,7 @@ It's designed for traditional PHP-FPM environments where each request gets its o
 - ✅ **Real Implementation:** Creates actual PDO connections (`PdoConnection`)
 - ✅ **Adapter:** Wraps PDO instances for contracts (`PdoConnectionAdapter`)
 - ✅ **Multi-Driver Support:** MySQL (default), PostgreSQL, SQLite, and other PDO drivers
-- ✅ **MySQL Optimizations:** Charset/collation setup, buffered queries, strict SQL mode
+- ✅ **MySQL Optimizations:** Charset/collation setup, buffered queries, strict SQL mode, optional TLS CA verification
 - ✅ **PostgreSQL Optimizations:** Driver-specific defaults (port, user, charset), SSL mode support
 - ✅ Simple PDO connection management
 - ✅ Transaction support (begin, commit, rollback)
@@ -89,6 +89,8 @@ $_ENV['DB_HOST'] = 'localhost';
 $_ENV['DB_NAME'] = 'my_database';
 $_ENV['DB_USER'] = 'my_user';
 $_ENV['DB_PASSWORD'] = 'my_password';
+$_ENV['DB_SSL_CA'] = '/etc/ssl/certs/mysql-ca.pem';           // optional, MySQL TLS CA path
+$_ENV['DB_SSL_VERIFY_SERVER_CERT'] = '1';                    // optional, default: 1/true when CA is set
 
 // Get singleton instance (creates actual PDO connection)
 $manager = PdoConnection::getInstance();
@@ -107,6 +109,8 @@ $stmt->execute();
 $connection->beginTransaction();
 $connection->commit();
 ```
+
+**Note:** MySQL TLS is optional and fail-closed. When `DB_SSL_CA` is set, the CA file must exist and be readable; `PdoConnection` then sets `ATTR_SSL_CA` and `ATTR_SSL_VERIFY_SERVER_CERT` (verified by default). An unreadable CA path does not fall back to unverified or plaintext MySQL. Leave `DB_SSL_CA` empty to keep existing non-TLS MySQL behavior. PostgreSQL and SQLite ignore `DB_SSL_CA`.
 
 #### PostgreSQL
 
@@ -179,6 +183,8 @@ $manager->setConfig([
     'database' => 'my_database',
     'username' => 'my_user',
     'password' => 'my_password',
+    'ssl_ca' => '/etc/ssl/certs/mysql-ca.pem',  // optional, MySQL TLS CA path
+    'ssl_verify_server_cert' => true,           // optional, default: true
     // Other config keys are optional and will use defaults
 ]);
 
@@ -225,7 +231,7 @@ This package provides **two components** that work together with `connection-con
 - No framework dependencies - reads `$_ENV` directly
 
 **Database Driver Support:**
-- **MySQL** (default): Primary driver with optimizations (charset, collation, strict mode)
+- **MySQL** (default): Primary driver with optimizations (charset, collation, strict mode) and optional TLS CA verification
 - **PostgreSQL**: Optimized driver with driver-specific defaults (port, user, charset) and SSL mode support
 - **SQLite**: Supported for testing/development (uses `:memory:` or file path)
 - **Other PDO drivers**: via standard DSN format
@@ -244,6 +250,8 @@ This package provides **two components** that work together with `connection-con
 - `DB_CHARSET` - Database charset (driver-specific default: `utf8mb4` for MySQL, `UTF8` for PostgreSQL)
 - `DB_COLLATION` - Database collation (default: `utf8mb4_unicode_ci`, MySQL only - not applicable to PostgreSQL)
 - `DB_SSLMODE` - SSL mode, e.g. `require`, `verify-full` (optional, PostgreSQL only)
+- `DB_SSL_CA` - Path to a readable MySQL TLS CA certificate file (optional, MySQL only)
+- `DB_SSL_VERIFY_SERVER_CERT` - Verify the MySQL server certificate (optional, default: `1` / `true` when `DB_SSL_CA` is set; set `0` to disable)
 - `DB_PERSISTENT_CONNECTIONS` - Enable persistent connections (default: `1` - enabled, MySQL/PostgreSQL)
 - `DB_CONNECTION_TIMEOUT` - Connection timeout in seconds (default: `5`, MySQL/PostgreSQL)
 - `APP_ENV` - Application environment (optional, used for dev logging)
